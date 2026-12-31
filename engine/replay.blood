@@ -1,0 +1,59 @@
+namespace chaos
+
+// A six-word event is [tick, kind, a, b, c, d]. Kind 0 reconfigures
+// retries and guards. Kind 1 sets the remaining duration for a fault.
+// Events at tick T are applied after T steps and before step T+1.
+priv fn simulate(mut s: [u32], events: [u32], agents: u32, seed: u32, ticks: u32, safe: u32) -> u32 {
+    if ticks > LIMIT || safe > 1 || events.len() % 6 != 0 { return 0 }
+    if start_run(mut s, agents, seed) == 0 { return 0 }
+    if safe == 1 && set_policy(mut s, 2, 1, 0, 1) == 0 { return 0 }
+    let i: u64 = 0
+    for tick in 0..=ticks.to_u64() {
+        while i < events.len() && events[i] == tick.to_u32() {
+            let mode = events[i + 1]
+            let a = events[i + 2]
+            let b = events[i + 3]
+            if mode == 0 {
+                let cap = events[i + 4]
+                if safe == 1 {
+                    if set_policy(mut s, 2, 1, cap, 1) == 0 { return 0 }
+                } else if set_policy(mut s, a, b, cap, events[i + 5]) == 0 { return 0 }
+            } else if mode == 1 {
+                if set_fault(mut s, a, b) == 0 { return 0 }
+            } else { return 0 }
+            i += 6
+        }
+        if tick < ticks.to_u64() && advance(mut s) == 0 { return 2 }
+    }
+    if i == events.len() { 1 } else { 0 }
+}
+
+@export("chaos_replay")
+pub fn replay(mut s: [u32], events: [u32], agents: u32, seed: u32, ticks: u32, safe: u32) -> u32 {
+    simulate(mut s, events, agents, seed, ticks, safe)
+}
+
+test "replay is identical to interactive step calls" {
+    let a: Vec<u32> = Vec.filled(buffer_size(), 0)
+    let b: Vec<u32> = Vec.filled(buffer_size(), 0)
+    let events: Vec<u32> = [0,0,1,0,0,0, 4,1,1,16,0,0, 9,1,0,4,0,0]
+    assert start_run(mut a, 300, 6) == 1
+    assert set_policy(mut a, 1, 0, 0, 0) == 1
+    for i in 0..30 {
+        if i == 4 { assert set_fault(mut a, 1, 16) == 1 }
+        if i == 9 { assert set_fault(mut a, 0, 4) == 1 }
+        assert advance(mut a) > 0
+    }
+    assert simulate(mut b, events, 300, 6, 30, 0) == 1
+    assert a == b
+    assert simulate(mut b, events, 300, 6, 30, 1) == 1
+    assert a[DUPLICATES] > 0 && b[DUPLICATES] == 0
+}
+
+test "rejects truncated commands and unordered ticks" {
+    let s: Vec<u32> = Vec.filled(buffer_size(), 0)
+    let short: Vec<u32> = [1,1,1]
+    let unordered: Vec<u32> = [2,1,1,6,0,0, 1,1,0,1,0,0]
+    assert simulate(mut s, short, 100, 42, 4, 0) == 0
+    assert simulate(mut s, unordered, 100, 42, 4, 0) == 0
+}

@@ -1,0 +1,207 @@
+namespace chaos
+
+// Browser memory is supplied by the host. One tick is 250 ms. Costs use
+// integer microdollars at one microdollar per simulated token.
+priv const HEADER: u64 = 32
+priv const STRIDE: u64 = 8
+priv const MAX_AGENTS: u32 = 2000
+priv const LIMIT: u32 = 4800
+
+priv const AGENTS: u64 = 0
+priv const TICK: u64 = 1
+priv const SEED: u64 = 2
+priv const POLICY: u64 = 3
+priv const DEDUPE: u64 = 4
+priv const BUDGET: u64 = 5
+priv const REQUESTS: u64 = 6
+priv const RETRIES: u64 = 7
+priv const COMPLETED: u64 = 8
+priv const FAILED: u64 = 9
+priv const DUPLICATES: u64 = 10
+priv const TOKENS: u64 = 11
+priv const PREVENTED: u64 = 12
+priv const BREAKS: u64 = 13
+priv const HALTED: u64 = 14
+priv const RATE: u64 = 15
+priv const FAULTS: u64 = 16
+priv const WINDOW: u64 = 21
+priv const STATES: u64 = 25
+priv const GUARD: u64 = 29
+priv const LAST_DUPLICATE: u64 = 30
+priv const BILLIONS: u64 = 31
+
+priv fn total_tokens(s: [u32]) -> u64 {
+    s[BILLIONS].to_u64() * 1000000000 + s[TOKENS].to_u64()
+}
+
+// Per-agent record. Acknowledgement loss can leave a committed tool action
+// outstanding for the same task across several retries.
+priv const STATUS: u64 = 0
+priv const DUE: u64 = 1
+priv const ATTEMPT: u64 = 2
+priv const COMMITTED: u64 = 3
+priv const CALLS: u64 = 4
+priv const SPEND: u64 = 5
+priv const LOOPS: u64 = 6
+priv const COPIES: u64 = 7
+
+@export("chaos_words")
+pub fn words() -> u32 { buffer_size().to_u32() }
+
+priv fn buffer_size() -> u64 { HEADER + MAX_AGENTS.to_u64() * STRIDE }
+
+priv fn valid(s: [u32]) -> bool {
+    s.len() >= buffer_size() && s[AGENTS] > 0 && s[AGENTS] <= MAX_AGENTS
+}
+
+@export("chaos_reset")
+pub fn reset(mut s: [u32], agents: u32, seed: u32) -> u32 {
+    start_run(mut s, agents, seed)
+}
+
+priv fn start_run(mut s: [u32], agents: u32, seed: u32) -> u32 {
+    if s.len() < buffer_size() || agents == 0 || agents > MAX_AGENTS { return 0 }
+    for i in 0..s.len() { s[i] = 0 }
+    s[AGENTS] = agents
+    s[SEED] = seed
+    s[POLICY] = 2
+    s[STATES] = agents
+    let rng = std.rand.seeded(seed.to_u64())
+    for i in 0..agents.to_u64() {
+        s[HEADER + i * STRIDE + DUE] = 1 + rng.below(16).to_u32()
+    }
+    1
+}
+
+@export("chaos_policy")
+pub fn configure(mut s: [u32], policy: u32, dedupe: u32, cap: u32, guard: u32) -> u32 {
+    set_policy(mut s, policy, dedupe, cap, guard)
+}
+
+priv fn set_policy(mut s: [u32], policy: u32, dedupe: u32, cap: u32, guard: u32) -> u32 {
+    if !valid(s) || policy > 2 || dedupe > 1 || guard > 1 { return 0 }
+    s[POLICY] = policy
+    s[DEDUPE] = dedupe
+    s[BUDGET] = cap
+    s[GUARD] = guard
+    s[HALTED] = if cap > 0 && cap.to_u64() <= total_tokens(s) { 1 } else { 0 }
+    1
+}
+
+@export("chaos_fault")
+pub fn inject(mut s: [u32], fault: u32, ticks: u32) -> u32 {
+    set_fault(mut s, fault, ticks)
+}
+
+priv fn set_fault(mut s: [u32], fault: u32, ticks: u32) -> u32 {
+    if !valid(s) || fault >= 5 || ticks > LIMIT { return 0 }
+    s[FAULTS + fault.to_u64()] = ticks
+    1
+}
+
+priv fn finish(mut s: [u32], a: u64, delay: u32, status: u32) {
+    s[a + STATUS] = status
+    s[a + ATTEMPT] = 0
+    s[a + DUE] = s[TICK] + delay
+    s[a + LOOPS] = 0
+    s[a + COMMITTED] = 0
+}
+
+priv fn retry(mut s: [u32], a: u64, gap: u32, jitter: u32) {
+    let n = s[a + ATTEMPT]
+    if s[POLICY] == 0 || n >= 3 {
+        s[FAILED] += 1
+        finish(mut s, a, gap, 3)
+        return
+    }
+    let delay: u32 = if n == 0 { 4 } else if n == 1 { 8 } else { 16 }
+    s[a + DUE] = s[TICK] + (if s[POLICY] == 1 { 1 } else { delay + jitter })
+    s[a + ATTEMPT] += 1
+    s[a + STATUS] = 1
+}
+
+priv fn request(mut s: [u32], id: u64, slot: u64) {
+    let a = HEADER + STRIDE * id
+    // Address random draws by tick and agent so one stalled agent never
+    // shifts the random stream for the rest of the swarm.
+    let rng = std.rand.seeded(s[SEED].to_u64() * 100000000 + s[TICK].to_u64() * 2048 + id)
+    let gap = 8 + rng.below(13).to_u32()
+    let jitter = rng.below(4).to_u32()
+    let limited = rng.below(100) < 70 && s[FAULTS] > 0
+    let timeout = rng.below(2) == 0 && s[FAULTS + 1] > 0
+    let looping = s[FAULTS + 2] > 0 && id % 4 == 0
+    let offline = s[FAULTS + 3] > 0
+    let multiplier: u32 = if s[FAULTS + 4] > 0 { 8 } else { 1 }
+    let cost: u32 = if offline || limited { 0 } else { (100 + rng.below(201).to_u32()) * multiplier }
+    if s[BUDGET] > 0 && total_tokens(s) + cost.to_u64() > s[BUDGET].to_u64() {
+        s[HALTED] = 1
+        return
+    }
+    s[REQUESTS] += 1
+    s[slot] += 1
+    s[a + CALLS] += 1
+    s[TOKENS] += cost
+    if s[TOKENS] >= 1000000000 {
+        s[BILLIONS] += 1
+        s[TOKENS] -= 1000000000
+    }
+    s[a + SPEND] += cost
+    if s[a + ATTEMPT] > 0 { s[RETRIES] += 1 }
+    if offline || limited {
+        retry(mut s, a, gap, jitter)
+        return
+    }
+    if looping {
+        s[a + LOOPS] += 1
+        if s[GUARD] == 1 && s[a + LOOPS] >= 3 {
+            s[BREAKS] += 1
+            s[FAILED] += 1
+            finish(mut s, a, gap, 3)
+        } else {
+            s[a + STATUS] = 2
+            s[a + DUE] = s[TICK] + 1
+            s[a + ATTEMPT] = 0
+        }
+        return
+    }
+    if s[a + COMMITTED] == 1 {
+        if s[DEDUPE] == 1 {
+            s[PREVENTED] += 1
+        } else {
+            s[DUPLICATES] += 1
+            s[a + COPIES] += 1
+            s[LAST_DUPLICATE] = id.to_u32() + 1
+        }
+    }
+    s[a + COMMITTED] = 1
+    if timeout {
+        retry(mut s, a, gap, jitter)
+    } else {
+        s[COMPLETED] += 1
+        finish(mut s, a, gap, 0)
+    }
+}
+
+@export("chaos_step")
+pub fn step(mut s: [u32]) -> u32 {
+    advance(mut s)
+}
+
+priv fn advance(mut s: [u32]) -> u32 {
+    if !valid(s) || s[TICK] >= LIMIT || s[HALTED] == 1 { return 0 }
+    s[TICK] += 1
+    let slot = WINDOW + s[TICK].to_u64() % 4
+    s[slot] = 0
+    for i in 0..4 { s[STATES + i] = 0 }
+    for id in 0..s[AGENTS].to_u64() {
+        let a = HEADER + STRIDE * id
+        if s[a + DUE] <= s[TICK] && s[HALTED] == 0 { request(mut s, id, slot) }
+        s[STATES + s[a + STATUS].to_u64()] += 1
+    }
+    s[RATE] = 0
+    for i in 0..4 { s[RATE] += s[WINDOW + i] }
+    for i in 0..5 {
+        if s[FAULTS + i] > 0 { s[FAULTS + i] -= 1 }
+    }
+    s[TICK]
+}

@@ -1,0 +1,27 @@
+namespace chaos
+
+// Run the same 10-second incident as the browser with a 10-second recovery.
+pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() > 2 {
+            std.sys.Stdio.write_out("Usage: chaos [fault 0..4] [agents 1..2000]\n")?
+            return 2
+        }
+        let scenario: u64 = if args.len() > 0 { std.num.parse_u64(args[0])? } else { 1 }
+        let agents: u64 = if args.len() > 1 { std.num.parse_u64(args[1])? } else { 1000 }
+        if scenario > 4 || agents < 1 || agents > 2000 {
+            std.sys.Stdio.write_out("Fault must be 0..4 and agents must be 1..2000.\n")?
+            return 2
+        }
+        let s: Vec<u32> = Vec.filled(buffer_size(), 0)
+        let events: Vec<u32> = [0,0,2,0,0,0, 0,1,scenario.to_u32(),40,0,0]
+        std.sys.Stdio.write_out("mode,agents,requests,retries,completed,failed,duplicates,suppressed,loop_breaks,tokens\n")?
+        for k in 0..2 {
+            if simulate(mut s, events, agents.to_u32(), 42, 80, k.to_u32()) != 1 { return 1 }
+            let label = if k == 0 { "baseline" } else { "protected" }
+            std.sys.Stdio.write_out("$label,$agents,${s[REQUESTS]},${s[RETRIES]},${s[COMPLETED]},${s[FAILED]},${s[DUPLICATES]},${s[PREVENTED]},${s[BREAKS]},${total_tokens(s)}\n")?
+        }
+        0
+    }
+}

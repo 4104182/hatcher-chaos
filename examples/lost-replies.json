@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "agents": 1000,
+  "seed": 42,
+  "ticks": 80,
+  "commands": [
+    {
+      "tick": 0,
+      "type": "config",
+      "args": [
+        2,
+        false,
+        0,
+        false
+      ]
+    },
+    {
+      "tick": 0,
+      "type": "fault",
+      "args": [
+        1,
+        40
+      ]
+    }
+  ],
+  "metrics": {
+    "agents": 1000,
+    "seconds": 20,
+    "seed": 42,
+    "requests": 6474,
+    "retries": 1737,
+    "completed": 4694,
+    "failed": 43,
+    "duplicates": 1737,
+    "tokens": 1293894,
+    "costUSD": 1.293894,
+    "suppressed": 0,
+    "loopsStopped": 0,
+    "budgetHalt": false,
+    "perSecond": 263,
+    "healthy": 1000,
+    "retrying": 0,
+    "looping": 0,
+    "failedAgents": 0
+  },
+  "protected": {
+    "agents": 1000,
+    "seconds": 20,
+    "seed": 42,
+    "requests": 6474,
+    "retries": 1737,
+    "completed": 4694,
+    "failed": 43,
+    "duplicates": 0,
+    "tokens": 1293894,
+    "costUSD": 1.293894,
+    "suppressed": 1737,
+    "loopsStopped": 0,
+    "budgetHalt": false,
+    "perSecond": 263,
+    "healthy": 1000,
+    "retrying": 0,
+    "looping": 0,
+    "failedAgents": 0
+  },
+  "events": []
+}

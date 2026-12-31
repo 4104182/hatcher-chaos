@@ -1,0 +1,56 @@
+namespace chaos
+
+// Unit sphere, orthographic projection. Agent IDs retain their longitude
+// across frames. The camera pitch makes every link tilt with the swarm.
+priv const TAU: f64 = 6.283185307179586
+priv const GOLDEN: f64 = 2.399963229728653
+
+priv fn project(mut xyz: [f32], base: u64, x: f64, y: f64, z: f64, c: f64, sn: f64) {
+    xyz[base] = x.to_f32()
+    xyz[base + 1] = (y * c - z * sn).to_f32()
+    xyz[base + 2] = (y * sn + z * c).to_f32()
+}
+
+@export("chaos_orbit")
+pub fn orbit(mut xyz: [f32], count: u32, t: f64, yaw: f64, pitch: f64) -> u32 {
+    if count > 2000 || xyz.len() < count.to_u64() * 3 { return 0 }
+    let c = std.f64.cos(pitch)
+    let sn = std.f64.sin(pitch)
+    for i in 0..count.to_u64() {
+        let rng = std.rand.seeded(i + 508)
+        let h = (i.to_f64() + 0.5) * 2.0 / count.to_f64() - 1.0
+        let band = std.f64.sqrt(1.0 - h * h)
+        let theta = i.to_f64() * GOLDEN + yaw + t * 0.095 + 0.22 * rng.unit()
+        let phase = rng.unit() * TAU
+        let r = 0.86 + rng.unit() * 0.16 + 0.03 * std.f64.sin(phase + 1.2 * t)
+        let x = r * band * std.f64.cos(theta)
+        let y = r * h + 0.024 * std.f64.sin(phase + t * 0.75)
+        let z = r * band * std.f64.sin(theta)
+        project(mut xyz, i * 3, x, y, z, c, sn)
+    }
+    count
+}
+
+// An inclined elliptical lane carries the bright pulse for each service.
+// Extra points are sampled here so the host can draw the hidden side first.
+@export("chaos_lanes")
+pub fn lanes(mut xyz: [f32], samples: u32, pitch: f64) -> u32 {
+    if samples < 8 || samples > 512 || xyz.len() < samples.to_u64() * 9 { return 0 }
+    let c = std.f64.cos(pitch * 0.35)
+    let sn = std.f64.sin(pitch * 0.35)
+    for lane in 0..3 {
+        let tilt: f64 = if lane == 0 { -0.29 } else if lane == 1 { 0.38 } else { -0.65 }
+        let radius: f64 = if lane == 0 { 1.94 } else if lane == 1 { 1.47 } else { 1.21 }
+        let flat: f64 = if lane == 0 { 0.19 } else if lane == 1 { 0.32 } else { 0.48 }
+        for j in 0..samples.to_u64() {
+            let a = TAU * j.to_f64() / samples.to_f64()
+            let u = radius * std.f64.cos(a)
+            let v = radius * flat * std.f64.sin(a)
+            let x = u * std.f64.cos(tilt) - v * std.f64.sin(tilt)
+            let y = u * std.f64.sin(tilt) + v * std.f64.cos(tilt)
+            let z = radius * std.f64.sqrt(1.0 - flat * flat) * std.f64.sin(a)
+            project(mut xyz, (lane * samples.to_u64() + j) * 3, x, y, z, c, sn)
+        }
+    }
+    samples
+}

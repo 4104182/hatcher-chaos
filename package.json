@@ -1,0 +1,23 @@
+{
+  "name": "hatcher-chaos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/bundle.mjs",
+    "test": "node --test tests/engine.test.mjs",
+    "qa": "node tests/browser.mjs",
+    "preview": "node scripts/preview.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/manrope": "^6.0.0",
+    "@fontsource-variable/space-grotesk": "^6.0.2",
+    "@fontsource/ibm-plex-mono": "^6.0.2",
+    "esbuild": "^0.28.2",
+    "lucide": "^1.98.0",
+    "playwright": "^1.66.1"
+  },
+  "license": "MIT",
+  "description": "Deterministic agent failure simulator in Blood and WebAssembly",
+  "repository": "github:HatcherLabs/hatcher-chaos"
+}

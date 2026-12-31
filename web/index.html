@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; font-src data:; img-src data:; connect-src 'none'">
+<meta name="description" content="Run 1,000 simulated AI agents, drop tool acknowledgements and see which retries repeat an action. Powered by Blood and WebAssembly.">
+<meta property="og:title" content="Hatcher Chaos · Agent simulator">
+<meta property="og:description" content="What happens when a tool succeeds but the reply never arrives? Inject a fault and compare the same run with safeguards.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://hatcher.host/opensource/chaos">
+<meta property="og:image" content="https://raw.githubusercontent.com/HatcherLabs/hatcher-chaos/main/docs/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<title>Hatcher Chaos · Agent simulator</title><style>/* style */</style></head>
+<body>
+<header><nav>
+<div class="brand"><img src="hatcher.png" alt="">Hatcher <span>Chaos</span></div>
+<span class="subtitle">Agent simulator</span>
+<div class="spacer"></div>
+<button id="guide" class="plain" title="Simulator guide"><i data-icon="BookOpen"></i><span>Guide</span></button>
+<button id="compare"><i data-icon="GitCompareArrows"></i><span>Compare</span></button>
+<button id="export"><i data-icon="Download"></i><span>Export run</span></button>
+</nav></header>
+<main>
+<aside>
+<section class="setup">
+<h2><i data-icon="SlidersHorizontal"></i>Simulation setup</h2>
+<div class="row"><label for="agents">Agents</label><output id="count" for="agents">1,000</output></div>
+<input type="range" min="100" max="2000" step="100" id="agents" value="1000">
+<div class="limits"><span>100</span><span>2,000</span></div>
+<label for="policy">Retry policy</label>
+<div class="select"><select id="policy"><option value="2">Exponential backoff</option><option value="1">Immediate retry</option><option value="0">No retries</option></select><i data-icon="ChevronDown"></i></div>
+<div class="guards">
+<label>Idempotency <button data-help="0" aria-label="About idempotency"><i data-icon="CircleHelp"></i></button><input id="dedupe" type="checkbox" role="switch"></label>
+<label>Loop breaker <button data-help="1" aria-label="About loop breaker"><i data-icon="CircleHelp"></i></button><input id="breaker" type="checkbox" role="switch"></label>
+<label>Budget cap <small>$10</small><input id="cap" type="checkbox" role="switch"></label>
+</div>
+</section>
+<section class="inject">
+<h2><i data-icon="Zap"></i>Fault injection<span class="spacer"></span><span class="select tiny"><select aria-label="Fault duration" id="duration"><option value="5">5 sec</option><option value="10" selected>10 sec</option><option value="30">30 sec</option><option value="60">60 sec</option></select><i data-icon="ChevronDown"></i></span></h2>
+<div id="faults" role="group" aria-label="Fault presets"></div>
+<button id="inject"><i data-icon="Zap"></i><span>Inject fault</span></button>
+</section>
+</aside>
+<div class="view">
+<section class="stage">
+<div class="toolbar"><h1>Agent swarm</h1><span id="live" class="badge">Live</span>
+<span class="spacer"></span><time id="clock">00:00:00</time>
+<div class="tools">
+<button id="pause" aria-label="Pause" title="Pause (space)"><i data-icon="Pause"></i></button>
+<button id="reset" aria-label="Reset" title="Reset run"><i data-icon="RotateCcw"></i></button>
+<div class="select"><select id="speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option></select><i data-icon="ChevronDown"></i></div>
+<button id="full" title="Expand swarm" aria-label="Expand swarm"><i data-icon="Maximize"></i></button>
+</div></div>
+<canvas id="sky" aria-label="Agent positions and current states. Drag to rotate and click a point to inspect it."></canvas>
+<div id="active"></div>
+<div class="legend"></div>
+<div class="zoom"><button id="minus" aria-label="Zoom out"><i data-icon="Minus"></i></button><button id="center" title="Reset camera" aria-label="Reset camera"><i data-icon="Scan"></i></button><button id="plus" aria-label="Zoom in"><i data-icon="Plus"></i></button></div>
+<div id="notice" role="status" hidden></div>
+<div id="inspect" hidden></div>
+</section>
+<div class="metrics"></div>
+<section class="events">
+<div class="eventHead"><h2><i data-icon="SquareTerminal"></i>Event log</h2><span class="spacer"></span>
+<div class="select tiny"><select id="filter" aria-label="Filter events"><option value="all">All events</option><option value="fault">Faults</option><option value="guard">Safeguards</option><option value="system">System</option></select><i data-icon="ChevronDown"></i></div>
+<button class="plain" id="clear" title="Clear log" aria-label="Clear log"><i data-icon="Trash2"></i></button>
+</div>
+<div id="log" tabindex="0" aria-label="Recent events"></div>
+</section>
+</div>
+</main>
+<footer><span><i data-icon="Cpu"></i> Running locally <b>·</b> Simulated activity only</span><a href="https://github.com/HatcherLabs/hatcher-chaos" target="_blank" rel="noopener noreferrer">View on GitHub ↗</a><span><i data-icon="Droplet"></i> Powered by Blood <b>·</b> WebAssembly</span></footer>
+<dialog id="modal"><div class="row"><h2 id="modalTitle"></h2><button id="close" class="plain" aria-label="Close"><i data-icon="X"></i></button></div><div id="body"></div></dialog>
+<script>/* bundle */</script>
+<!-- notices -->
+</body></html>

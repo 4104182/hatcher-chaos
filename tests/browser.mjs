@@ -1,0 +1,109 @@
+import {chromium} from 'playwright'
+import {pathToFileURL} from 'node:url'
+import {resolve} from 'node:path'
+import {readFile,mkdir} from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import {newEngine} from '../web/engine.js'
+const errors=[],requests=[]
+const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',headless:true})
+const url=pathToFileURL(resolve('dist/Hatcher-Chaos.html')).href
+await mkdir('artifacts',{recursive:true})
+async function open(width,height){
+  const page=await browser.newPage({viewport:{width,height},offline:true})
+  page.on('pageerror',err=>errors.push(err.message))
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
+  page.on('request',req=>{if(!req.url().startsWith('data:')&&!req.url().startsWith('file:')&&!req.url().startsWith('blob:'))requests.push(req.url())})
+  page.setDefaultTimeout(6000)
+  await page.goto(url)
+  await page.waitForSelector('.metric strong')
+  await page.evaluate(()=>document.fonts.ready)
+  assert.equal(await page.evaluate(()=>document.body.scrollWidth),width)
+  return page
+}
+try{
+  const p=await open(1440,900)
+  const tap=sel=>p.locator(sel).click()
+  const choose=(sel,v)=>p.locator(sel).selectOption(v)
+  const value=sel=>p.locator(sel).innerText()
+  await choose('#speed','5')
+  await p.waitForTimeout(2100)
+  await p.screenshot({path:'artifacts/swarm.png',fullPage:true})
+  await choose('#duration','30')
+  await tap('#inject')
+  await p.waitForFunction(()=>Number(document.querySelectorAll('.metric strong')[2].innerText.replaceAll(',',''))>0)
+  await p.waitForTimeout(700)
+  await tap('#pause')
+  const t=await value('#clock')
+  await p.waitForTimeout(350)
+  assert.equal(await value('#clock'),t)
+  await p.screenshot({path:'artifacts/timeout.png',fullPage:true})
+  await tap('#compare')
+  assert.match(await value('#body'),/fewer duplicate/)
+  await p.screenshot({path:'artifacts/comparison.png',fullPage:true})
+  await tap('#close')
+  const download=p.waitForEvent('download')
+  await tap('#export')
+  const data=JSON.parse(await readFile(await (await download).path(),'utf8'))
+  const check=newEngine(await readFile('web/engine.wasm'))
+  assert.deepEqual(data.metrics,check.replay(data,false))
+  assert.deepEqual(data.protected,check.replay(data,true))
+  await tap('#compare')
+  await p.locator('#file').setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{}')})
+  await p.waitForSelector('#fileError:not(:empty)')
+  data.metrics.duplicates=99999999
+  await p.locator('#file').setInputFiles({name:'saved.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))})
+  await p.waitForSelector('#current:visible')
+  assert.doesNotMatch(await value('#body'),/99,999,999/)
+  await tap('#current');await tap('#close')
+  await tap('#faults button:nth-child(3)');await tap('#inject')
+  assert.equal(await p.locator('#active button').count(),2)
+  await tap('#active button:first-child')
+  await tap('#inject')
+  assert.equal(await p.locator('#active button').count(),0)
+  await tap('#dedupe');await tap('#breaker');await tap('#cap')
+  await choose('#policy','1')
+  await tap('#guide');await p.keyboard.press('Escape')
+  await tap('[data-help="0"]');await tap('#close')
+  await tap('#full')
+  await tap('#plus');await tap('#minus');await tap('#center')
+  const box=await p.locator('#sky').boundingBox()
+  await p.mouse.move(box.width/2,box.height/2);await p.mouse.down()
+  await p.mouse.move(box.width*.65,box.height*.52,{steps:10});await p.mouse.up()
+  for(const frac of [.5,.55,.57,.60]){
+    await p.mouse.click(box.width*frac,box.height*.51)
+    if(await p.locator('#inspect').isVisible())break
+  }
+  assert.match(await value('#inspect'),/Agent/)
+  await p.keyboard.press('Escape');await p.keyboard.press('Escape')
+  await choose('#filter','guard');assert.match(await value('#log'),/Guard/)
+  await tap('#clear');assert.match(await value('#log'),/No events/)
+  await p.locator('#agents').focus();await p.keyboard.press('End')
+  assert.equal(await value('#count'),'2,000')
+  await tap('#faults button:nth-child(5)');await tap('#inject')
+  await p.waitForSelector('#notice:not([hidden])',{timeout:10000})
+  assert.match(await value('#notice'),/Budget/)
+  await tap('#cap');await tap('#pause');await tap('#reset')
+  assert.equal(await value('#live'),'Live')
+  for(const [w,h] of [[1280,720],[1024,768],[390,844],[360,740],[320,640]]){
+    const small=await open(w,h)
+    const b=await small.locator('#inject').boundingBox()
+    console.log(w,h,'button bottom',b.y+b.height)
+    if(w>900)assert.ok(b.y+b.height<=h)
+    await small.locator('#inject').click()
+    await small.waitForSelector('#active button')
+    await small.waitForFunction(()=>document.querySelector('#clock').innerText!=='00:00:00')
+    assert.ok(await small.locator('#sky').evaluate(c=>{
+      const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+      let light=0
+      for(let i=1;i<pixels.length;i+=4) if(pixels[i]>165)light++
+      return light>200
+    }))
+    const timer=await small.locator('#clock').boundingBox()
+    const controls=await small.locator('.tools').boundingBox()
+    assert.ok(timer.x+timer.width<=controls.x || controls.y+controls.height<=timer.y)
+    await small.screenshot({path:'artifacts/'+w+'.png',fullPage:true})
+    await small.close()
+  }
+  assert.deepEqual(errors,[]);assert.deepEqual(requests,[])
+  console.log('Offline interactions, saved run, comparison, layout, cap and recovery passed')
+}finally{await browser.close()}

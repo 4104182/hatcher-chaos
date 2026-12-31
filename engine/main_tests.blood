@@ -1,0 +1,74 @@
+namespace chaos
+
+test "reset rejects invalid counts and undersized host buffers" {
+    let s: Vec<u32> = Vec.filled(buffer_size(), 0)
+    assert reset(mut s, 0, 3) == 0
+    assert reset(mut s, 2001, 3) == 0
+    let tiny: Vec<u32> = Vec.filled(1, 0)
+    assert reset(mut tiny, 50, 0) == 0
+    assert step(mut tiny) == 0
+}
+
+test "no failures in a healthy swarm" {
+    let s: Vec<u32> = Vec.filled(buffer_size(), 0)
+    assert reset(mut s, 1000, 42) == 1
+    for i in 1..=16 { assert step(mut s) == i.to_u32() }
+    assert s[COMPLETED] == s[REQUESTS] && s[COMPLETED] >= 1000
+    assert s[TOKENS] >= s[REQUESTS] * 100
+    assert s[STATES] == 1000
+}
+
+test "the same lost replies become suppressed copies with idempotency" {
+    let a: Vec<u32> = Vec.filled(buffer_size(), 0)
+    let b: Vec<u32> = Vec.filled(buffer_size(), 0)
+    assert reset(mut a, 300, 58) == 1
+    assert reset(mut b, 300, 58) == 1
+    assert configure(mut b, 2, 1, 0, 0) == 1
+    assert inject(mut a, 1, 40) == 1
+    assert inject(mut b, 1, 40) == 1
+    for i in 1..=80 {
+        assert step(mut a) == i.to_u32()
+        assert step(mut b) == i.to_u32()
+    }
+    assert a[DUPLICATES] > 0 && a[DUPLICATES] == b[PREVENTED]
+    assert b[DUPLICATES] == 0 && b[TOKENS] == a[TOKENS]
+    assert b[STATES] == 300
+}
+
+test "outage is free and stops after the specified ticks" {
+    let s: Vec<u32> = Vec.filled(buffer_size(), 0)
+    assert reset(mut s, 300, 42) == 1
+    assert inject(mut s, 3, 16) == 1
+    for i in 1..=16 { assert step(mut s) == i.to_u32() }
+    assert s[RETRIES] > 0 && s[TOKENS] == 0 && s[FAULTS + 3] == 0
+    for i in 17..=40 { assert step(mut s) == i.to_u32() }
+    assert s[STATES] == 300
+}
+
+test "a capped run refuses an unaffordable call" {
+    let s: Vec<u32> = Vec.filled(buffer_size(), 0)
+    assert reset(mut s, 100, 42) == 1
+    assert configure(mut s, 1, 0, 550, 0) == 1
+    assert step(mut s) == 1
+    assert s[TOKENS] <= 550 && s[HALTED] == 1
+    assert step(mut s) == 0
+    assert configure(mut s, 1, 0, 0, 0) == 1
+    assert step(mut s) == 2
+}
+
+test "loop breaker cuts off the third iteration" {
+    let s: Vec<u32> = Vec.filled(buffer_size(), 0)
+    assert reset(mut s, 400, 3) == 1
+    assert configure(mut s, 2, 0, 0, 1) == 1
+    assert inject(mut s, 2, 20) == 1
+    for i in 1..=20 { assert step(mut s) == i.to_u32() }
+    assert s[BREAKS] >= 100
+    assert s[STATES] + s[STATES + 2] + s[STATES + 3] == 400
+}
+
+test "orbital points fit the projection" {
+    let xyz: Vec<f32> = Vec.filled(3000, 0.0)
+    assert orbit(mut xyz, 1000, 42.0, 0.0, 0.2) == 1000
+    for k in xyz { assert k >= -1.1 && k <= 1.1 }
+    assert lanes(mut xyz, 256, 0.0) == 256
+}

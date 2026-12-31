@@ -1,0 +1,71 @@
+# Hatcher Chaos
+
+What happens if a tool sends an email and the acknowledgement never arrives? Simulate up to 2,000 agents, drop replies and compare retries with and without idempotency.
+
+**[Run the live demo](https://hatcher.host/opensource/chaos)** · [Download the offline HTML](https://github.com/HatcherLabs/hatcher-chaos/releases/latest/download/Hatcher-Chaos.html) · [Contribute](CONTRIBUTING.md) · [MIT](LICENSE)
+
+[![A tool timeout triggers duplicate actions across a swarm of 1,000 agents. Replaying with idempotency prevents those repeats.](docs/chaos.gif)](https://hatcher.host/opensource/chaos)
+
+The browser and native CLI share a deterministic [Blood](https://github.com/anomalyco/blood) engine. The standalone HTML includes WebAssembly, scripts, fonts and artwork. Open it directly in a modern browser. No server, model account or API key is required.
+
+## Try it in 20 seconds
+
+1. Keep 1,000 agents, exponential backoff and idempotency off.
+2. Select **Tool timeout** for 10 seconds and click **Inject fault**. Orange points mark agents waiting to retry. Click a point for its individual counters.
+3. Click **Compare** to recompute the same timeline with exponential backoff, idempotency and loop protection. The budget policy stays the same.
+4. Save the JSON with **Export run**. Use **Compare → Replay saved JSON** to recompute another run without replacing the live simulation. Try the [CLI reference recording](examples/lost-replies.json).
+
+Drag the swarm to rotate it. Space pauses playback outside form controls. Stop an active fault using its countdown. Durations use simulation time, including at 5× speed. Changing the population resets the run. Closing the page discards unsaved work.
+
+## What Blood does
+
+- [main.blood](engine/main.blood) advances the per-agent state machines, schedules retries, applies faults and enforces the spending limit.
+- [replay.blood](engine/replay.blood) applies timestamped commands to a clean state. Both native and browser builds call the same code.
+- [orbits.blood](engine/orbits.blood) computes each agent's 3D position and camera projection plus the inclined orbital tracks.
+- [cli.blood](engine/cli.blood) runs paired scenarios and writes CSV.
+
+The browser host handles playback, form controls, file I/O, Canvas rendering and event messages. Lines and orbit pulses illustrate the swarm layout. They do not represent measured traffic between agents. Healthy nodes use a cyan-to-violet gradient. Status counters and agent colors come from simulated state.
+
+## Model
+
+Each 250 ms tick processes due agents in ID order. Initial work is staggered over four seconds. A new task starts 2–5 seconds after completion or failure. Each accepted call costs 100–300 synthetic tokens at an illustrative $1 per million. Rejections consume no tokens. The budget guard can stop a run before a request exceeds $10. Runs end after 4,800 ticks (20 simulated minutes).
+
+| Fault | Model |
+|---|---|
+| Rate limit | Reject roughly 70% of calls before charging |
+| Tool timeout | Perform the action, then lose roughly half of the replies |
+| Infinite loop | Every fourth agent repeats a model call each tick during the fault |
+| API outage | Reject all calls |
+| Token spike | Multiply accepted call size by 8 |
+
+Immediate retries wait one tick. Backoff waits 1, 2 and 4 seconds with 0–750 ms jitter. Both allow three retries per task. The loop breaker fails a task on its third loop iteration. Idempotency suppresses repeated side effects within the same task while the retry still consumes tokens. A failed task can have committed its side effect. A failed agent returns after cooldown.
+
+When faults overlap, reject first, then evaluate the loop, then apply the tool action and acknowledgement. These are deterministic teaching scenarios. Actual provider pricing and failure distributions vary.
+
+## Build and verify
+
+The bundled `web/engine.wasm` is ready to use. To change the engine, install Blood 0.0.28 with Clang and wasm-ld on Linux or WSL. We tested on Ubuntu x86-64 in WSL and Chrome on Windows. Run from the project root.
+
+```sh
+bash scripts/engine.sh
+./dist/chaos 1 1000
+```
+
+The two arguments select a zero-based fault index from the table and an agent count. The CLI uses seed 42, 10 seconds of incident and 10 seconds of recovery. The default fixture yields 1,737 duplicate actions in baseline mode and 1,737 suppressed repetitions in protected mode. Both consume 1,293,894 simulated tokens.
+
+Use Node 24 and npm to bundle the standalone file and run the integration checks. Install Google Chrome for the Playwright test.
+
+```sh
+npm ci
+npm run build
+npm test
+npm run qa
+```
+
+Browser screenshots are written to `artifacts/`. The QA run blocks network access and checks the downloaded report against fresh WASM simulations. To open the demo on another computer, copy just the HTML file. To regenerate the preview with Chrome and FFmpeg, run `npm run preview`.
+
+## Data and distribution
+
+The report includes commands, computed metrics and up to 300 recent log entries. Imported files are limited to 5 MB and 50,000 commands. Replay reads only the numeric configuration and fault timeline and recomputes results. Do not edit the schema version or move events out of order.
+
+Third-party notices are included in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) and the bundled HTML. The Hatcher robot is the supplied Hatcher Labs brand asset.
