@@ -1,0 +1,55 @@
+namespace chaos
+
+// A single queue item, delivered to both workers in the same tick.
+// Output words: unique jobs completed, send attempts, deliveries, worker A
+// and B states, then their outbound idempotency keys. No retries or losses.
+// States: 1 received, 2 ready, 3 skipped, 4 sent, 5 filtered, 6 delivered,
+// 7 duplicate. Modes: 0 worker keys, 1 shared receiver key, 2 atomic claim.
+@export("chaos_race")
+pub fn race(mut out: [u32], mode: u32, first: u32, phase: u32) -> u32 {
+    if out.len() < 7 || mode > 2 || first > 1 || phase > 3 { return 0 }
+    for i in 0..7 { out[i] = 0 }
+    let job: u32 = 42
+    let claimed: u32 = 0
+    let accepted: u32 = 0
+    let completed_job: u32 = 0
+    // Finish each phase for both workers before moving to the next.
+    // The ordering breaks ties at the queue and at the receiver.
+    for stage in 0..=phase.to_u64() {
+        for offset in 0..2 {
+            let worker = (first.to_u64() + offset) % 2
+            let state = 3 + worker
+            let key = 5 + worker
+            if stage == 0 {
+                out[state] = 1
+                out[key] = if mode == 0 { job * 10 + worker.to_u32() } else { job }
+            } else if stage == 1 {
+                // A single compare-and-set on the job, before any send.
+                if mode == 2 && claimed == job {
+                    out[state] = 3
+                } else {
+                    if mode == 2 { claimed = job }
+                    out[state] = 2
+                }
+            } else if stage == 2 && out[state] == 2 {
+                out[1] += 1
+                out[state] = 4
+            } else if stage == 3 && out[state] == 4 {
+                if accepted == out[key] {
+                    out[state] = 5
+                } else {
+                    accepted = out[key]
+                    out[2] += 1
+                    if completed_job == job {
+                        out[state] = 7
+                    } else {
+                        completed_job = job
+                        out[0] += 1
+                        out[state] = 6
+                    }
+                }
+            }
+        }
+    }
+    1
+}

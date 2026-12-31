@@ -72,3 +72,32 @@ test('large command recordings survive WASM memory growth',()=>{
   assert.equal(result.agents,100)
   assert.equal(result.seconds,.5)
 })
+
+test('two workers, one job, zero retries and independent swarm state',()=>{
+  const sim=engine()
+  sim.reset(50,42)
+  sim.inject(1,12)
+  sim.step()
+  const before=sim.s.slice()
+  for(const first of [0,1]){
+    for(const mode of [0,1,2]){
+      const received=sim.race(mode,first,0)
+      assert.deepEqual(received.states,[1,1])
+      assert.equal(received.keys[0]===received.keys[1],mode!==0)
+      const pending=sim.race(mode,first,2)
+      assert.equal(pending.attempts,mode===2?1:2)
+      assert.equal(pending.deliveries,0)
+      assert.equal(pending.completed,0)
+      const final=sim.race(mode,first,3)
+      assert.equal(final.completed,1)
+      assert.equal(final.deliveries,mode===0?2:1)
+      assert.equal(final.states[first],6)
+      assert.equal(final.states[1-first],[7,5,3][mode])
+      assert.deepEqual(sim.race(mode,first,0),received)
+    }
+  }
+  for(const args of [[-1,0,0],[0,2,0],[0,0,4],[0.2,0,0],[2**32,0,0]]){
+    assert.throws(()=>sim.race(...args),/Invalid race/)
+  }
+  assert.deepEqual(sim.s,before)
+})

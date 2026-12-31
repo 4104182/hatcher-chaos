@@ -17,8 +17,25 @@ The browser and native CLI share a deterministic [Blood](https://github.com/anom
 
 Drag the swarm to rotate it. Space pauses playback outside form controls. Stop an active fault using its countdown. Durations use simulation time, including at 5× speed. Changing the population resets the run. Closing the page discards unsaved work.
 
+## [Two agents, one job](https://hatcher.host/opensource/chaos#job-race)
+
+Open **Job race** to give both agents job #42 in the same tick. The task is to email one receipt. Retries are off. Switch strategies at any step, change who acts first or press **Replay** to watch the race.
+
+| Strategy | Jobs completed | Send attempts | Deliveries |
+|---|---:|---:|---:|
+| Agent keys | 1 | 2 | 2 |
+| Job key | 1 | 2 | 1 |
+| Atomic claim | 1 | 1 | 1 |
+
+With separate keys, the simulated inbox accepts both requests. With the same job key, the inbox filters the second request. An atomic claim also stops the second agent before it sends. This model assumes a working receiver and no crashes between claim and send. It does not model recovery from a lost claim.
+
+The experiment pauses the swarm and keeps its state separate from swarm exports. Run `./dist/chaos job-race` after building to see the same three outcomes as CSV.
+
+Thanks to [OpenDKG](https://www.reddit.com/r/SideProject/comments/1yy1kt8/comment/19uy8giwrxav9/) for suggesting the two-worker scenario.
+
 ## What Blood does
 
+- [race.blood](engine/race.blood) simulates both workers and the receiving inbox with a deterministic tie-breaker.
 - [main.blood](engine/main.blood) advances the per-agent state machines, schedules retries, applies faults and enforces the spending limit.
 - [replay.blood](engine/replay.blood) applies timestamped commands to a clean state. Both native and browser builds call the same code.
 - [orbits.blood](engine/orbits.blood) computes each agent's 3D position and camera projection plus the inclined orbital tracks.

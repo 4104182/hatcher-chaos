@@ -4,8 +4,18 @@ namespace chaos
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed, std.Overflow } {
     provide { std.sys.Host } {
         let args = std.os.args()
+        if args.len() == 1 && args[0] == "job-race" {
+            let v: Vec<u32> = Vec.filled(7, 0)
+            std.sys.Stdio.write_out("mode,completed_jobs,send_attempts,deliveries\n")?
+            for mode in 0..3 {
+                if race(mut v, mode.to_u32(), 0, 3) != 1 { return 1 }
+                let name = if mode == 0 { "worker_keys" } else if mode == 1 { "job_key" } else { "atomic_claim" }
+                std.sys.Stdio.write_out("$name,${v[0]},${v[1]},${v[2]}\n")?
+            }
+            return 0
+        }
         if args.len() > 2 {
-            std.sys.Stdio.write_out("Usage: chaos [fault 0..4] [agents 1..2000]\n")?
+            std.sys.Stdio.write_out("Usage: chaos [fault 0..4] [agents 1..2000] | chaos job-race\n")?
             return 2
         }
         let scenario: u64 = if args.len() > 0 { std.num.parse_u64(args[0])? } else { 1 }

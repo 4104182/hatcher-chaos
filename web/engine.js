@@ -6,8 +6,9 @@ export const newEngine = bytes => {
   const ptr = wasm.blood_alloc(size * 4,16)
   const points = wasm.blood_alloc(6000 * 4,16)
   const rings = wasm.blood_alloc(256 * 9 * 4,16)
+  const racePtr = wasm.blood_alloc(7 * 4,16)
   let commandPtr=0,capacity=0
-  if (!ptr || !points || !rings) throw Error('Could not allocate swarm buffers')
+  if (!ptr || !points || !rings || !racePtr) throw Error('Could not allocate swarm buffers')
   let s,xyz,tracks
   function refresh(){
     s=new Uint32Array(wasm.memory.buffer,ptr,size)
@@ -21,6 +22,12 @@ export const newEngine = bytes => {
     reset:(n,seed)=>checked(wasm.chaos_reset(ptr,size,n,seed)),
     config:(policy,dedupe,budget,guard)=>checked(wasm.chaos_policy(ptr,size,policy,+dedupe,budget,+guard)),
     inject:(id,ticks)=>checked(wasm.chaos_fault(ptr,size,id,ticks)),
+    race(mode,first,phase){
+      if(![0,1,2].includes(mode)||![0,1].includes(first)||![0,1,2,3].includes(phase))throw Error('Invalid race input')
+      checked(wasm.chaos_race(racePtr,7,mode,first,phase))
+      const [completed,attempts,deliveries,a,b,keyA,keyB]=new Uint32Array(wasm.memory.buffer,racePtr,7)
+      return {completed,attempts,deliveries,states:[a,b],keys:[keyA,keyB]}
+    },
     step:()=>wasm.chaos_step(ptr,size),
     replay(run,protectedMode){
       const length=run.commands.length*6
