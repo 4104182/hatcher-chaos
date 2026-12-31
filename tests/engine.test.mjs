@@ -66,7 +66,12 @@ test('invalid inputs do not mutate a running simulation',()=>{
   assert.throws(()=>sim.reset(2001,10))
   assert.deepEqual(data,sim.s)
 })
-test('large command recordings survive WASM memory growth',()=>{\n  const sim=engine(),cmd={type:'fault',tick:0,args:[0,0]}\n  const result=sim.replay({seed:8,agents:100,commands:Array(12000).fill(cmd),ticks:2},false)\n  assert.equal(result.agents,100)\n  assert.equal(result.seconds,.5)\n})
+test('large command recordings survive WASM memory growth',()=>{
+  const sim=engine(),cmd={type:'fault',tick:0,args:[0,0]}
+  const result=sim.replay({seed:8,agents:100,commands:Array(12000).fill(cmd),ticks:2},false)
+  assert.equal(result.agents,100)
+  assert.equal(result.seconds,.5)
+})
 
 test('two workers, one job, zero retries and independent swarm state',()=>{
   const sim=engine()
