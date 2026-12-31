@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
-import {newEngine} from '../web/engine.js'
+import {newEngine,readRun} from '../web/engine.js'
 const bin=readFileSync('web/engine.wasm')
 const engine=()=>newEngine(bin)
 test('WASM has no imports and matches the native reference fixture',()=>{
@@ -66,12 +66,7 @@ test('invalid inputs do not mutate a running simulation',()=>{
   assert.throws(()=>sim.reset(2001,10))
   assert.deepEqual(data,sim.s)
 })
-test('large command recordings survive WASM memory growth',()=>{
-  const sim=engine(),cmd={type:'fault',tick:0,args:[0,0]}
-  const result=sim.replay({seed:8,agents:100,commands:Array(12000).fill(cmd),ticks:2},false)
-  assert.equal(result.agents,100)
-  assert.equal(result.seconds,.5)
-})
+test('large command recordings survive WASM memory growth',()=>{\n  const sim=engine(),cmd={type:'fault',tick:0,args:[0,0]}\n  const result=sim.replay({seed:8,agents:100,commands:Array(12000).fill(cmd),ticks:2},false)\n  assert.equal(result.agents,100)\n  assert.equal(result.seconds,.5)\n})
 
 test('two workers, one job, zero retries and independent swarm state',()=>{
   const sim=engine()
@@ -100,4 +95,32 @@ test('two workers, one job, zero retries and independent swarm state',()=>{
     assert.throws(()=>sim.race(...args),/Invalid race/)
   }
   assert.deepEqual(sim.s,before)
+})
+
+test('readRun preserves same-tick order and rejects backwards ticks',()=>{
+  const sameTick={
+    version:1,
+    agents:100,
+    seed:42,
+    ticks:10,
+    commands:[
+      {tick:0,type:'config',args:[2,false,0,false]},
+      {tick:0,type:'fault',args:[1,5]}
+    ]
+  }
+  const parsed=readRun(sameTick)
+  assert.deepEqual(parsed.commands,sameTick.commands)
+  assert.deepEqual(parsed.commands.map(c=>c.type),['config','fault'])
+
+  const backwards={
+    version:1,
+    agents:100,
+    seed:42,
+    ticks:10,
+    commands:[
+      {tick:2,type:'config',args:[2,false,0,false]},
+      {tick:1,type:'fault',args:[1,5]}
+    ]
+  }
+  assert.throws(()=>readRun(backwards),/Invalid Hatcher Chaos recording/)
 })
