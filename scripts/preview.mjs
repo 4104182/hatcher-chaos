@@ -42,4 +42,4 @@ try {
 }finally{await browser.close()}
 execFileSync('ffmpeg',['-hide_banner','-loglevel','error','-y','-framerate','25/2','-i','artifacts/frames/%03d.png','-frames:v','94',
  '-filter_complex','scale=960:-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle',
- '-loop','0','-final_delay','320','docs/chaos.gif'],{stdio:'inherit'})
+ '-loop','0','-final_delay','320','docs/chaos.gif'],{stdio:'inherit',timeout:120000})
